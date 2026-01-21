@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Thanh Bảo Kiếm - Minigame</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Inter:wght@400;700&display=swap"
+        rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a;
+            color: white;
+        }
+
+        .card {
+            transition: transform 0.3s;
+            cursor: pointer;
+        }
+
+        .card:hover {
+            transform: translateY(-10px);
+        }
+
+        .stat-bar {
+            transition: width 0.5s ease-in-out;
+        }
+    </style>
+</head>
+
+<body class="p-4 lg:p-8">
+    <div id="login-screen" class="max-w-md mx-auto mt-20 text-center">
+        <h1 class="text-3xl md:text-5xl font-bold mb-8 text-red-500" style="font-family: 'Bungee'">THANH BẢO KIẾM</h1>
+        <p class="mb-6 text-gray-400">Tư tưởng Hồ Chí Minh: Xây dựng Đảng trong sạch, vững mạnh.</p>
+        <input id="name-input" type="text" placeholder="Nhập tên Cán bộ..."
+            class="w-full p-4 rounded bg-gray-800 border border-gray-700 mb-4 text-white"
+            oninput="this.value = this.value.replace(/[^a-zA-Z0-9 ]/g, '')">
+        <input id="room-pass-input" type="password" placeholder="Mật khẩu (Chỉ nhập nếu có)"
+            class="w-full p-4 rounded bg-gray-800 border border-gray-700 mb-4 text-white focus:ring-2 focus:ring-red-500 outline-none transition-all placeholder-gray-500">
+        <button onclick="startGame()" class="w-full bg-red-600 hover:bg-red-700 p-4 rounded font-bold text-xl">BẮT ĐẦU
+            NHIỆM KỲ</button>
+    </div>
+
+    <!-- LOBBY SCREEN -->
+    <div id="lobby-screen" class="hidden max-w-2xl mx-auto mt-20 text-center">
+        <h1 class="text-4xl font-bold mb-4 text-yellow-500">SẢNH CHỜ</h1>
+        <p class="mb-8 text-gray-400 animate-pulse">Đang chờ Lãnh Đạo bắt đầu nhiệm kỳ...</p>
+
+        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+            <h3 class="font-bold mb-4 text-left border-b border-gray-700 pb-2">DANH SÁCH CÁN BỘ (<span
+                    id="player-count">0</span>)</h3>
+            <div id="lobby-list" class="grid grid-cols-2 md:grid-cols-3 gap-4 text-left max-h-96 overflow-y-auto">
+                <!-- Players injected here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- COUNTDOWN OVERLAY -->
+    <div id="countdown-overlay" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center">
+        <div id="countdown-number" class="text-[150px] font-black text-white animate-ping">3</div>
+    </div>
+
+    <!-- INSPECTION OVERLAY -->
+    <div id="inspection-overlay"
+        class="hidden fixed inset-0 bg-red-900/90 z-50 flex flex-col items-center justify-center">
+        <h1 class="text-6xl font-black text-yellow-400 mb-8 animate-bounce">⚠️ THANH TRA ĐỘT XUẤT ⚠️</h1>
+        <p class="text-2xl text-white animate-pulse">Đang rà soát toàn bộ hệ thống...</p>
+        <div class="mt-8 text-4xl text-white font-mono" id="inspection-timer">10</div>
+    </div>
+
+    <!-- CARD POPUP -->
+    <div id="card-popup"
+        class="hidden fixed top-20 left-1/2 transform -translate-x-1/2 bg-yellow-500 text-black px-8 py-4 rounded-xl shadow-2xl z-50 animate-bounce">
+        <h3 class="font-bold text-xl">🎁 BẠN NHẬN ĐƯỢC THẺ BÀI!</h3>
+        <p id="card-popup-name" class="text-lg font-black mt-2">Thẻ gì đó</p>
+    </div>
+
+    <!-- WARNING POPUP -->
+    <div id="warning-popup"
+        class="hidden fixed top-20 left-1/2 transform -translate-x-1/2 bg-red-600 text-white px-8 py-4 rounded-xl shadow-2xl z-50 animate-bounce border-4 border-yellow-400">
+        <h3 class="font-black text-2xl flex items-center gap-2">⚠️ CẢNH BÁO!</h3>
+        <p id="warning-popup-msg" class="text-xl font-bold mt-2">Nội dung cảnh báo</p>
+    </div>
+
+
+
+    <!-- INSPECTION RESULTS MODAL -->
+    <div id="inspection-results-modal"
+        class="hidden fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center p-4">
+        <h1 class="text-4xl font-black text-yellow-500 mb-6">📝 KẾT QUẢ THANH TRA</h1>
+        <div class="bg-gray-800 rounded-xl max-w-2xl w-full p-6 border border-gray-600 max-h-[70vh] overflow-y-auto">
+            <ul id="inspection-list" class="space-y-3 text-left">
+                <!-- Results -->
+            </ul>
+        </div>
+        <p class="text-gray-400 mt-4 animate-pulse">Đang đóng sau <span id="result-timer">8</span>s...</p>
+    </div>
+
+    <!-- PLAYER SELECTION MODAL -->
+    <div id="player-selection-modal"
+        class="hidden fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center p-4">
+        <h1 class="text-3xl font-bold text-white mb-6">CHỌN MỤC TIÊU</h1>
+        <div class="bg-gray-800 rounded-xl max-w-md w-full p-4 border border-gray-600 max-h-[60vh] overflow-y-auto">
+            <div id="target-list" class="grid grid-cols-1 gap-2">
+                <!-- Targets injected here -->
+            </div>
+        </div>
+        <button onclick="closeSelectionModal()" class="mt-4 px-6 py-2 bg-gray-600 rounded hover:bg-gray-500">Hủy
+            bỏ</button>
+    </div>
+
+    <!-- CHALLENGE MODAL -->
+    <div id="challenge-modal"
+        class="hidden fixed inset-0 bg-red-900/95 z-[60] flex flex-col items-center justify-center p-4">
+        <h1 class="text-6xl font-black text-yellow-500 mb-6 animate-pulse">⚠️ BỊ TỐ CÁO!</h1>
+        <p class="text-white text-xl mb-4 text-center">Đồng chí <span id="attacker-name"
+                class="font-bold text-red-400">?</span> vừa gửi đơn tố cáo bạn.</p>
+        <p id="c-msg" class="text-gray-300 italic mb-8">Bạn có muốn dùng THẺ KIM BÀI để chặn đứng? (Còn <span
+                id="challenge-timer" class="font-bold text-white text-3xl">10</span>s)</p>
+
+        <div class="flex gap-4">
+            <button id="btn-use-immunity" onclick="respondChallenge(true)"
+                class="px-8 py-4 bg-yellow-600 hover:bg-yellow-500 text-black font-black text-xl rounded shadow-xl transform hover:scale-105 transition-all">
+                DÙNG KIM BÀI
+            </button>
+            <button onclick="respondChallenge(false)"
+                class="px-8 py-4 bg-gray-600 hover:bg-gray-500 text-white font-bold text-xl rounded shadow-xl">
+                CHẤP NHẬN THANH TRA
+            </button>
+        </div>
+    </div>
+
+    <div id="game-screen" class="hidden grid grid-cols-12 gap-8">
+        <div class="col-span-12 lg:col-span-3 space-y-6">
+            <div id="stat-panel" class="bg-gray-800 p-6 rounded-xl border border-gray-700 transition-all duration-300">
+                <h2 id="player-name" class="text-2xl font-bold text-yellow-500 mb-1">Cán bộ</h2>
+                <div class="text-sm text-gray-400 mb-4">Tổng điểm thi đua: <span id="total-score"
+                        class="font-bold text-white text-xl">0</span></div>
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <div class="flex items-center gap-1">
+                                <span>Liêm Chính (I)</span>
+                                <div class="group relative inline-block">
+                                    <span
+                                        class="cursor-help text-gray-400 text-xs border border-gray-600 rounded-full w-4 h-4 flex items-center justify-center hover:text-white hover:border-white">?</span>
+                                    <div
+                                        class="invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 bg-gray-900/95 text-white text-xs p-3 rounded-lg w-48 z-10 mb-2 border border-yellow-500 shadow-2xl backdrop-blur-sm pointer-events-none">
+                                        <div class="font-bold text-yellow-500 mb-1">Chỉ số Liêm Chính</div>
+                                        Thể hiện sự trong sạch, không tham nhũng và tuân thủ điều lệ Đảng.
+                                        <div
+                                            class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-yellow-500 rotate-45">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <span id="val-i">50</span>
+                        </div>
+                        <div class="w-full bg-gray-700 h-2 rounded-full">
+                            <div id="bar-i" class="bg-blue-500 h-2 rounded-full stat-bar" style="width:50%"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <div class="flex items-center gap-1">
+                                <span>Kinh Tế (E)</span>
+                                <div class="group relative inline-block">
+                                    <span
+                                        class="cursor-help text-gray-400 text-xs border border-gray-600 rounded-full w-4 h-4 flex items-center justify-center hover:text-white hover:border-white">?</span>
+                                    <div
+                                        class="invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 bg-gray-900/95 text-white text-xs p-3 rounded-lg w-48 z-10 mb-2 border border-green-500 shadow-2xl backdrop-blur-sm pointer-events-none">
+                                        <div class="font-bold text-green-500 mb-1">Chỉ số Kinh Tế</div>
+                                        Khả năng quản lý, phát triển tài chính và đời sống vật chất địa phương.
+                                        <div
+                                            class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-green-500 rotate-45">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <span id="val-e">50</span>
+                        </div>
+                        <div class="w-full bg-gray-700 h-2 rounded-full">
+                            <div id="bar-e" class="bg-green-500 h-2 rounded-full stat-bar" style="width:50%"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <div class="flex items-center gap-1">
+                                <span>Lòng Dân (T)</span>
+                                <div class="group relative inline-block">
+                                    <span
+                                        class="cursor-help text-gray-400 text-xs border border-gray-600 rounded-full w-4 h-4 flex items-center justify-center hover:text-white hover:border-white">?</span>
+                                    <div
+                                        class="invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 bg-gray-900/95 text-white text-xs p-3 rounded-lg w-48 z-10 mb-2 border border-yellow-500 shadow-2xl backdrop-blur-sm pointer-events-none">
+                                        <div class="font-bold text-yellow-500 mb-1">Chỉ số Tín Nhiệm</div>
+                                        Mức độ ủng hộ, tin tưởng của người dân và cấp dưới đối với Lãnh đạo.
+                                        <div
+                                            class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-yellow-500 rotate-45">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <span id="val-t">50</span>
+                        </div>
+                        <div class="w-full bg-gray-700 h-2 rounded-full">
+                            <div id="bar-t" class="bg-yellow-500 h-2 rounded-full stat-bar" style="width:50%"></div>
+                        </div>
+                    </div>
+                    <div class="pt-4 border-t border-gray-700">
+                        <div class="flex justify-between text-sm mb-1 text-red-400 font-bold"><span>ĐỘ NÓNG (Rủi ro
+                                vào
+                                lò)</span><span id="val-h">0</span></div>
+                        <div class="w-full bg-gray-700 h-4 rounded-full">
+                            <div id="bar-h" class="bg-red-600 h-4 rounded-full stat-bar" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-gray-800 p-4 rounded-xl border border-gray-700">
+                <h3 class="font-bold mb-2 text-gray-400 text-sm">THẺ BÀI (Drop ngẫu nhiên)</h3>
+                <div id="card-inventory" class="flex gap-2 flex-wrap min-h-[50px]">
+                    <!-- Cards will be injected here -->
+                    <div class="text-gray-600 text-xs italic w-full text-center py-2">Chưa có thẻ bài...</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-span-12 lg:col-span-6">
+            <div id="scenario-card"
+                class="bg-white text-gray-900 rounded-2xl p-8 shadow-2xl relative overflow-hidden min-h-[400px] flex flex-col justify-between transition-opacity duration-500 opacity-0 transform scale-95">
+                <div class="absolute top-0 right-0 bg-red-600 text-white px-4 py-2 rounded-bl-xl font-bold">LƯỢT
+                    <span id="turn-num">1</span>/<span id="max-turns">{{ MAX_TURNS }}</span> <span
+                        class="text-[8px] opacity-50 ml-1">v2.3</span>
+                </div>
+                <div>
+                    <h2 id="sc-title" class="text-3xl font-black mb-2 uppercase tracking-tight">Dự án Cầu Huyết Mạch
+                    </h2>
+                    <p id="sc-desc" class="text-gray-600 mb-4 text-justify">Mô tả chi tiết...</p>
+
+                    <!-- New Minimal Warning -->
+                    <div class="flex items-start gap-3 bg-yellow-50 border border-yellow-200 rounded-lg p-3 mb-6">
+                        <span class="text-xl">🤵</span>
+                        <div>
+                            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Trợ lý thì thầm:
+                            </p>
+                            <p id="sc-warning" class="text-sm text-gray-600 italic">Nội dung cảnh báo ngầm ở đây...
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div id="choice-buttons" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <button onclick="makeChoice('A')"
+                        class="p-6 bg-gray-100 hover:bg-blue-100 border-2 border-gray-300 hover:border-blue-500 rounded-xl font-bold transition-all">
+                        <span class="block text-xs text-blue-600 mb-1">PHƯƠNG ÁN A</span>
+                        <span id="sc-opt-a">Lựa chọn 1</span>
+                    </button>
+                    <button onclick="makeChoice('B')"
+                        class="p-6 bg-gray-100 hover:bg-red-100 border-2 border-gray-300 hover:border-red-500 rounded-xl font-bold transition-all">
+                        <span class="block text-xs text-red-600 mb-1">PHƯƠNG ÁN B</span>
+                        <span id="sc-opt-b">Lựa chọn 2</span>
+                    </button>
+                </div>
+                <div id="waiting-msg" class="hidden text-center text-gray-500 italic font-bold py-10">
+                    Đã gửi quyết định. Đang chờ Trung Ương phê duyệt (Admin Next Turn)...
+                </div>
+            </div>
+
+            <div id="event-log" class="mt-6 bg-black p-4 rounded h-32 overflow-y-auto font-mono text-green-500 text-sm">
+                > Hệ thống đã sẵn sàng...
+            </div>
+        </div>
+
+        <div class="col-span-12 lg:col-span-3">
+            <div class="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
+                <div class="p-4 bg-gray-700 font-bold flex justify-between">
+                    <span>BẢNG XẾP HẠNG</span>
+                    <span class="text-xs text-gray-400">ẨN CHỈ SỐ PHỤ</span>
+                </div>
+                <div id="leaderboard-list" class="divide-y divide-gray-700">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- INSPECTION RESULT MODAL (Injected) -->
+    <div id="inspection-results-modal"
+        class="fixed inset-0 bg-black/95 hidden flex flex-col items-center justify-center z-[100]">
+        <div
+            class="bg-gray-800 p-8 rounded-xl max-w-2xl w-full border border-gray-600 shadow-2xl animate-bounce-in relative">
+            <h3 class="text-2xl font-black text-center mb-2 uppercase text-yellow-500">KẾT QUẢ THANH TRA</h3>
+
+            <!-- DEBUG LOG -->
+            <div id="debug-log"
+                class="text-[10px] text-gray-500 font-mono mb-4 overflow-hidden h-6 bg-black/50 p-1 rounded whitespace-nowrap">
+                Waiting for data...</div>
+
+            <!-- My Result Section -->
+            <div id="my-result-container" class="mb-6 hidden">
+                <div
+                    class="p-4 bg-gradient-to-r from-blue-900 to-blue-800 border-l-4 border-blue-400 rounded-r-lg shadow-lg">
+                    <div class="text-[10px] text-blue-300 font-bold mb-1 tracking-widest uppercase">KẾT QUẢ CỦA BẠN
+                    </div>
+                    <div id="my-result-text" class="text-xl font-bold text-white leading-relaxed">...</div>
+                </div>
+            </div>
+
+            <div class="mb-2 text-xs text-gray-400 font-bold uppercase tracking-wider">Danh sách các cán bộ khác</div>
+            <div class="max-h-60 overflow-y-auto custom-scrollbar bg-gray-900/50 rounded-lg p-2 border border-gray-700">
+                <ul id="inspection-list" class="space-y-2 text-sm">
+                </ul>
+            </div>
+
+            <p class="text-center text-gray-500 text-xs mt-4">Tự động đóng sau <span id="result-timer">10</span>s</p>
+        </div>
+    </div>
+
+    <script id="scenarios-data" type="application/json">
+        {{ SCENARIOS | tojson | safe }}
+    </script>
+    <script>
+        const socket = io();
+        const MAX_TURNS = {{ MAX_TURNS }};
+        let currentTurn = 1;
+        // In a real app, scenarios should be loaded from server or passed in safely. 
+        // For now, we assume the server might send them or we keep the list here.
+        // But better to receive the current scenario data from the server response.
+
+        // We will fetch the scenario data from the server updates instead of hardcoding here if possible, 
+        // but to keep it simple and close to original, we will rely on server sending scenario details.
+
+        // Wait, the original code had SCENARIOS injected via Jinja or just hardcoded JS.
+        // Let's modify logic to receive scenario details from server to be more secure/dynamic.
+
+        let scenarios = [];
+
+        function startGame() {
+            const name = document.getElementById('name-input').value;
+            const pass = document.getElementById('room-pass-input').value;
+            if (!name) return alert("Vui lòng nhập tên!");
+
+            // Save to Local Storage
+            localStorage.setItem('tbk_name', name);
+            if (pass) localStorage.setItem('tbk_pass', pass);
+            const token = localStorage.getItem('tbk_token'); // Get existing token if any
+
+            socket.emit('join', { name: name, password: pass, token: token });
+        }
+
+        // Auto-join if creds exist
+        window.onload = function () {
+            const savedName = localStorage.getItem('tbk_name');
+            const savedPass = localStorage.getItem('tbk_pass');
+            const savedToken = localStorage.getItem('tbk_token');
+
+            if (savedName) {
+                console.log("Auto-reconnecting as " + savedName);
+                document.getElementById('name-input').value = savedName;
+                if (savedPass) document.getElementById('room-pass-input').value = savedPass;
+                socket.emit('join', { name: savedName, password: savedPass, token: savedToken });
+            }
+
+            // Sync active state
+            setInterval(() => {
+                const n = localStorage.getItem('tbk_name');
+                if (n) socket.emit('heartbeat');
+            }, 10000);
+        };
+
+        socket.on('login_success', (data) => {
+            // Save Token securely
+            if (data.token) {
+                localStorage.setItem('tbk_token', data.token);
+                console.log("Token saved.");
+            }
+        });
+
+        socket.on('player_update', (p) => {
+            // If successful join, hide login, show LOBBY first (unless game already started)
+            document.getElementById('login-screen').classList.add('hidden');
+
+            // Only show lobby if game hasn't started yet
+            if (!isGameStarted) {
+                document.getElementById('lobby-screen').classList.remove('hidden');
+            } else {
+                document.getElementById('lobby-screen').classList.add('hidden');
+            }
+
+            document.getElementById('player-name').innerText = p.name;
+
+            // We will handle the rest in the main listener
+        });
+
+        // Server will send 'init_scenarios' or we just include it in template variables if we use render_template
+        // For simplicity, let's inject it via Jinja in app.py
+
+        scenarios = JSON.parse(document.getElementById('scenarios-data').textContent);
+
+        function renderScenario(turn_num) {
+            if (turn_num > MAX_TURNS) {
+                document.getElementById('scenario-card').innerHTML = "<h2 class='text-4xl font-bold text-center'>KẾT THÚC NHIỆM KỲ</h2><p class='text-center'>Hãy chờ xem bạn có hạ cánh an toàn không...</p>";
+                return;
+            }
+            const sc = scenarios[turn_num - 1];
+            if (!sc) return;
+            document.getElementById('turn-num').innerText = turn_num;
+            document.getElementById('sc-title').innerText = sc.title;
+            document.getElementById('sc-desc').innerText = sc.description || "";
+            document.getElementById('sc-warning').innerText = sc.warning;
+            document.getElementById('sc-opt-a').innerText = sc.option_a;
+            document.getElementById('sc-opt-b').innerText = sc.option_b;
+        }
+
+        function makeChoice(choice) {
+            socket.emit('submit_choice', { choice: choice });
+        }
+
+        socket.on('player_update', (p) => {
+            if (p.is_banned) {
+                document.body.innerHTML = "<div class='text-center mt-40'><h1 class='text-9xl'>💀</h1><h2 class='text-5xl font-bold text-red-600'>BẠN ĐÃ VÀO LÒ</h2><p class='mt-4'>Sai phạm tích lũy quá cao. Sự nghiệp chính trị kết thúc.</p><button onclick='location.reload()' class='mt-8 p-4 bg-white text-black rounded font-bold'>THỬ LẠI</button></div>";
+                return;
+            }
+            currentTurn = p.turn;
+            document.getElementById('val-i').innerText = p.i;
+            document.getElementById('bar-i').style.width = p.i + '%';
+            document.getElementById('val-e').innerText = p.e;
+            document.getElementById('bar-e').style.width = p.e + '%';
+            document.getElementById('val-t').innerText = p.t;
+            document.getElementById('bar-t').style.width = p.t + '%';
+
+            // Fix: Update Heat Value Text
+            document.getElementById('val-h').innerText = p.h;
+            document.getElementById('bar-h').style.width = p.h + '%';
+
+            // STAT WARNING & SCORE
+            // Direct Score from server (Additive)
+            if (p.score !== undefined) {
+                document.getElementById('total-score').innerText = p.score;
+            } else {
+                // Fallback if not yet updated
+                document.getElementById('total-score').innerText = "0";
+            }
+
+            // Check if immunity active for Inspection Button UI
+            // But we can just check cards for the button visibility
+
+
+
+            // Warning
+            const panel = document.getElementById('stat-panel');
+            if (p.i < 20 || p.e < 20 || p.t < 20) {
+                panel.classList.replace('border-gray-700', 'border-red-600');
+                panel.classList.add('animate-pulse', 'bg-red-900/20');
+            } else {
+                panel.classList.replace('border-red-600', 'border-gray-700');
+                panel.classList.remove('animate-pulse', 'bg-red-900/20');
+            }
+
+            // Render Cards
+            const cardMap = {
+                "Scanner": { cls: "bg-blue-900 border-blue-500", icon: "🔍", name: "Soi Chỉ Số" },
+                "Denounce": { cls: "bg-purple-900 border-purple-500", icon: "📢", name: "Tố Cáo" },
+                "Immunity": { cls: "bg-orange-900 border-orange-500", icon: "🛡️", name: "Kim Bài" }
+            };
+
+            const cardContainer = document.getElementById('card-inventory');
+            myCards = p.cards || []; // Update local card inventory
+
+            if (p.cards && p.cards.length > 0) {
+                cardContainer.innerHTML = p.cards.map(c => {
+                    const info = cardMap[c] || { cls: "bg-gray-800", icon: "?", name: c };
+                    return `<div onclick="useCard('${c}')" class="${info.cls} border p-2 rounded text-xs flex items-center gap-1 shadow-lg cursor-pointer transform hover:scale-110 transition-transform" title="${info.name}">
+                        <span>${info.icon}</span><span class="font-bold">${info.name}</span>
+                    </div>`;
+                }).join('');
+            } else {
+                cardContainer.innerHTML = '<div class="text-gray-600 text-xs italic w-full text-center py-2">Chưa có thẻ bài...</div>';
+            }
+
+            if (p.choice_submitted) {
+                document.getElementById('choice-buttons').classList.add('hidden');
+                document.getElementById('waiting-msg').classList.remove('hidden');
+            } else {
+                document.getElementById('choice-buttons').classList.remove('hidden');
+                document.getElementById('waiting-msg').classList.add('hidden');
+                renderScenario(p.turn);
+            }
+        });
+
+        let pendingCard = null;
+        let knownPlayers = []; // Store from leaderboard for selection
+        let myCards = []; // Store my current cards for validation
+
+        function useCard(cardName) {
+            if (cardName === "Scanner" || cardName === "Denounce") {
+                // Show Selection Modal
+                pendingCard = cardName;
+                const modal = document.getElementById('player-selection-modal');
+                const list = document.getElementById('target-list');
+                const myName = document.getElementById('player-name').innerText.trim();
+
+                // Filter myself out
+                const targets = knownPlayers.filter(p => p.name.trim() !== myName && p.status !== "Khai trừ");
+
+                if (targets.length === 0) {
+                    alert("Không tìm thấy mục tiêu khả thi!");
+                    return;
+                }
+
+                list.innerHTML = targets.map(p => `
+                    <button onclick="confirmTarget('${p.name}')" class="w-full text-left p-3 rounded bg-gray-700 hover:bg-gray-600 border border-gray-600 flex justify-between items-center transition-colors">
+                        <span class="font-bold">${p.name}</span>
+                        <span class="text-xs bg-gray-900 px-2 py-1 rounded text-gray-400">${p.status}</span>
+                    </button>
+                `).join('');
+
+                modal.classList.remove('hidden');
+            } else if (cardName === "Immunity") {
+                alert("Thẻ Kim Bài là thụ động! Nó sẽ tự kích hoạt khi bạn bị Khai Trừ hoặc ĐỘ NÓNG quát 80.");
+            } else {
+                // Other cards?
+                if (confirm(`Bạn có muốn sử dụng thẻ ${cardName} không?`)) {
+                    socket.emit('use_card', { card: cardName });
+                }
+            }
+        }
+
+        function confirmTarget(targetName) {
+            if (!pendingCard) return;
+            if (confirm(`Bạn chắc chắn muốn dùng thẻ ${pendingCard} lên đồng chí ${targetName}?`)) {
+                socket.emit('use_card', { card: pendingCard, target: targetName });
+                closeSelectionModal();
+            }
+        }
+
+        function closeSelectionModal() {
+            document.getElementById('player-selection-modal').classList.add('hidden');
+            pendingCard = null;
+        }
+
+        socket.on('error_msg', (data) => {
+            alert(data.msg);
+            // If error relates to session/ban, maybe clear storage?
+            // "Tên này đã có người sử dụng" -> Someone stole name OR zombie session.
+            // If we are auto-reconnecting and get this error, we might be stuck.
+            // But now our backend handles reconnect so "Already used" implies DIfferent user.
+            // If "BANNED", we should clear or keep to show ban screen? Keep.
+            // If "Chưa đến giờ", keep.
+            if (data.msg.includes("Tên này đã có người sử dụng")) {
+                localStorage.removeItem('tbk_name');
+                localStorage.removeItem('tbk_pass');
+                location.reload(); // Reset to login
+            }
+        });
+
+        socket.on('force_reload', () => {
+            location.reload();
+        });
+
+        // Wait for game start signal
+        let isGameStarted = false;
+        let isCountingDown = false;
+
+        socket.on('game_state_update', (state) => {
+            // Can update UI based on state if needed (e.g. enable/disable join button)
+            if (state.max_turns) {
+                const el = document.getElementById('max-turns');
+                if (el) el.innerText = state.max_turns;
+            }
+
+            if (state.is_game_started && !isGameStarted && !isCountingDown) {
+                isGameStarted = true;
+                // Transition Lobby -> Game handled by countdown usually, but if late join?
+                document.getElementById('lobby-screen').classList.add('hidden');
+                document.getElementById('game-screen').classList.remove('hidden');
+
+                // Reveal the game card properly if previously hidden or waiting
+                document.getElementById('scenario-card').classList.remove('opacity-0', 'scale-95');
+                document.getElementById('scenario-card').classList.add('opacity-100', 'scale-100');
+            }
+        });
+
+        socket.on('lobby_update', (names) => {
+            const list = document.getElementById('lobby-list');
+            document.getElementById('player-count').innerText = names.length;
+            list.innerHTML = names.map(n => `
+                <div class="flex items-center gap-2 p-2 bg-gray-700/50 rounded">
+                    <div class="w-2 h-2 rounded-full bg-green-500"></div>
+                    <span class="font-bold truncate">${n}</span>
+                </div>
+            `).join('');
+        });
+
+        socket.on('start_countdown', (data) => {
+            const overlay = document.getElementById('countdown-overlay');
+            const num = document.getElementById('countdown-number');
+            overlay.classList.remove('hidden');
+            document.getElementById('lobby-screen').classList.add('hidden');
+            isCountingDown = true;
+
+            let count = data.seconds;
+            num.innerText = count;
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    num.innerText = count;
+                } else {
+                    clearInterval(timer);
+                    overlay.classList.add('hidden');
+                    // Show game screen
+                    document.getElementById('game-screen').classList.remove('hidden');
+                    isGameStarted = true;
+                    isCountingDown = false;
+                    document.getElementById('scenario-card').classList.remove('opacity-0', 'scale-95');
+                    document.getElementById('scenario-card').classList.add('opacity-100', 'scale-100');
+                }
+            }, 1000);
+        });
+
+        socket.on('leaderboard_update', (board) => {
+            knownPlayers = board; // Update local cache
+            const list = document.getElementById('leaderboard-list');
+            list.innerHTML = board.map((item, idx) => `
+                <div class="p-4 flex justify-between items-center ${idx === 0 ? 'bg-yellow-900/20' : ''}">
+                    <div>
+                        <span class="text-gray-500 mr-2">#${idx + 1}</span>
+                        <span class="font-bold">${item.name}</span>
+                        <div class="text-[10px] text-gray-400 uppercase">${item.status}</div>
+                    </div>
+                    <div class="text-xl font-black text-blue-400">${item.score}</div>
+                </div>
+            `).join('');
+        });
+
+        socket.on('start_inspection', (data) => {
+            const overlay = document.getElementById('inspection-overlay');
+            const timer = document.getElementById('inspection-timer');
+            overlay.classList.remove('hidden');
+            let t = 10;
+            timer.innerText = t;
+            const interval = setInterval(() => {
+                t--;
+                timer.innerText = t;
+                if (t <= 0) clearInterval(interval);
+            }, 1000);
+        });
+
+        socket.on('hide_inspection_overlay', () => {
+            document.getElementById('inspection-overlay').classList.add('hidden');
+        });
+
+        socket.on('show_warning', (data) => {
+            const popup = document.getElementById('warning-popup');
+            const msg = document.getElementById('warning-popup-msg');
+            msg.innerText = data.msg;
+
+            popup.classList.remove('hidden');
+            setTimeout(() => {
+                popup.classList.add('hidden');
+            }, 4000);
+        });
+
+        socket.on('inspection_result', (data) => {
+            document.getElementById('inspection-overlay').classList.add('hidden');
+
+            // FORCE SHOW MODAL 
+            const modal = document.getElementById('inspection-results-modal');
+            modal.classList.remove('hidden'); // SHOW IMMEDIATELY
+
+            const list = document.getElementById('inspection-list');
+            const timerSpan = document.getElementById('result-timer');
+            const debugLog = document.getElementById('debug-log');
+
+            console.log("RX Inspection Results:", data);
+
+            // POPULATE DEBUG LOG
+            if (debugLog) {
+                debugLog.innerText = "RX: " + JSON.stringify(data.results);
+            }
+
+            if (data.results && data.results.length > 0) {
+                try {
+                    const mySid = socket.id;
+                    // Robust Name retrieval
+                    let myName = "";
+                    try {
+                        myName = document.getElementById('player-name').innerText.trim();
+                    } catch (e) { }
+
+                    // 1. Try SID Match
+                    let myResultObj = data.results.find(r => r.sid === mySid);
+
+                    // 2. Fallback to Name Match if SID failed
+                    if (!myResultObj && myName) {
+                        console.warn("SID Match failed, trying Name match...", myName);
+                        // Normalize
+                        const normMyName = myName.toLowerCase();
+
+                        // Exact Name
+                        myResultObj = data.results.find(r => r.name && r.name.toLowerCase() === normMyName);
+
+                        // Msg Include
+                        if (!myResultObj) {
+                            const match = data.results.find(r => r.msg && r.msg.toLowerCase().includes(normMyName));
+                            if (match) myResultObj = match;
+                        }
+                    }
+
+                    // 3. Fallback: Singleton Result (Denounce)
+                    if (!myResultObj && data.results.length === 1 && myName) {
+                        if (data.results[0].msg.toLowerCase().includes(myName.toLowerCase())) {
+                            myResultObj = data.results[0];
+                        }
+                    }
+
+                    // 3. Filter Others
+                    // Filter out the object that matched me (by reference or SID/Name)
+                    let otherResultsObjs = [];
+                    if (myResultObj) {
+                        otherResultsObjs = data.results.filter(r => r !== myResultObj);
+                    } else {
+                        otherResultsObjs = data.results; // I am not in list
+                    }
+
+                    console.log("MySID:", mySid);
+                    console.log("MyResultObj:", myResultObj);
+                    console.log("OtherResultsObjs:", otherResultsObjs);
+
+                    // Handle My Result
+                    const myContainer = document.getElementById('my-result-container');
+                    const myText = document.getElementById('my-result-text');
+
+                    if (myResultObj) {
+                        myContainer.classList.remove('hidden');
+                        myText.innerHTML = myResultObj.msg;
+                    } else {
+                        myContainer.classList.remove('hidden');
+                        myText.innerHTML = "<span class='text-gray-400 italic'>Bạn không nằm trong danh sách thanh tra đợt này.</span>";
+                    }
+
+                    // Handle Others
+                    if (otherResultsObjs.length > 0) {
+                        // Show Container
+                        if (list.parentElement) {
+                            list.parentElement.classList.remove('hidden');
+                            if (list.parentElement.previousElementSibling) {
+                                list.parentElement.previousElementSibling.classList.remove('hidden');
+                            }
+                        }
+
+                        list.innerHTML = otherResultsObjs.map(r => `
+                        <li class="p-2 bg-gray-800 rounded border-l-2 ${r.msg.includes('KHAI TRỪ') ? 'border-red-500' : 'border-gray-500'} text-xs text-white" style="font-size: 11px;">
+                            ${r.msg}
+                        </li>
+                        `).join('');
+                    } else {
+                        // Hide Container if empty
+                        if (list.parentElement) {
+                            list.parentElement.classList.add('hidden');
+                            if (list.parentElement.previousElementSibling) {
+                                list.parentElement.previousElementSibling.classList.add('hidden');
+                            }
+                        }
+                        list.innerHTML = "";
+                    }
+                } catch (e) {
+                    console.error(e);
+                    document.getElementById('my-result-text').innerText = "Error: " + e.message;
+                    document.getElementById('my-result-container').classList.remove('hidden');
+                }
+            } else {
+                document.getElementById('my-result-container').classList.add('hidden');
+                list.innerHTML = "<li class='text-center italic text-gray-500'>Không có ai bị chọn trúng đợt này.</li>";
+            }
+            modal.classList.remove('hidden');
+
+            // Auto close
+            let t = 8;
+            timerSpan.innerText = t;
+            const resultInterval = setInterval(() => {
+                t--;
+                timerSpan.innerText = t;
+                if (t <= 0) {
+                    clearInterval(resultInterval);
+                    modal.classList.add('hidden');
+                }
+            }, 1000);
+        });
+
+        socket.on('card_received', (data) => {
+            const popup = document.getElementById('card-popup');
+            const name = document.getElementById('card-popup-name');
+            // Map English to Viet
+            const map = { "Scanner": "THẺ SOI", "Denounce": "THẺ TỐ CÁO", "Immunity": "KIM BÀI MIỄN TỬ" };
+            name.innerText = map[data.card] || data.card;
+            popup.classList.remove('hidden');
+            setTimeout(() => {
+                popup.classList.add('hidden');
+            }, 3000);
+        });
+
+        // Interactive Result Popup (Scanner)
+        socket.on('card_result_popup', (data) => {
+            alert(data.title + "\n\n" + data.content);
+        });
+
+        // KẾT QUẢ TỐ CÁO (Simple Alert)
+        socket.on('denounce_feedback', (data) => {
+            alert("📢 KẾT QUẢ TỐ CÁO:\n\n" + (data.msg || "Không có nội dung"));
+        });
+
+        // KẾT QUẢ THANH TRA cho người bị thanh tra (Direct Popup)
+        socket.on('inspection_feedback', (data) => {
+            alert("📝 KẾT QUẢ THANH TRA CỦA BẠN:\n\n" + (data.msg || "Không có nội dung"));
+        });
+
+        // Denounce Challenge
+        let challengeInterval = null;
+        socket.on('denounce_challenge', (data) => {
+            const modal = document.getElementById('challenge-modal');
+            const btnImmunity = document.getElementById('btn-use-immunity');
+            const msg = document.getElementById('c-msg');
+
+            document.getElementById('attacker-name').innerText = data.attacker;
+            document.getElementById('challenge-timer').innerText = "10";
+
+            // Check if user has immunity
+            if (myCards.includes("Immunity")) {
+                btnImmunity.disabled = false;
+                btnImmunity.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnImmunity.innerHTML = "DÙNG KIM BÀI";
+                msg.innerHTML = `Bạn có muốn dùng THẺ KIM BÀI để chặn đứng? (Còn <span id="challenge-timer" class="font-bold text-white text-3xl">10</span>s)`;
+            } else {
+                btnImmunity.disabled = true;
+                btnImmunity.classList.add('opacity-50', 'cursor-not-allowed');
+                btnImmunity.innerHTML = "KHÔNG CÓ KIM BÀI";
+                msg.innerHTML = `Bạn KHÔNG CÓ Kim Bài để phòng thủ! (Còn <span id="challenge-timer" class="font-bold text-white text-3xl">10</span>s)`;
+            }
+
+            modal.classList.remove('hidden');
+
+            let t = 10;
+            if (challengeInterval) clearInterval(challengeInterval);
+
+            challengeInterval = setInterval(() => {
+                t--;
+                document.getElementById('challenge-timer').innerText = t;
+                if (t <= 0) {
+                    clearInterval(challengeInterval);
+                    respondChallenge(false); // Auto fail
+                }
+            }, 1000);
+        });
+
+        function respondChallenge(useImmunity) {
+            const modal = document.getElementById('challenge-modal');
+            if (challengeInterval) clearInterval(challengeInterval);
+            modal.classList.add('hidden');
+
+            if (useImmunity) {
+                socket.emit('use_immunity_defense', {});
+            } else {
+                socket.emit('apply_denounce_penalty', {});
+            }
+        }
+
+        // Game Over
+        socket.on('game_over', (data) => {
+            const modal = document.getElementById('game-over-modal');
+            const list = document.getElementById('winner-list');
+
+            list.innerHTML = data.winners.map(w => `
+                <div class="flex items-center justify-between p-4 bg-gray-700/50 rounded-lg border border-yellow-500/30">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-yellow-500 text-black font-black flex items-center justify-center text-xl shadow-lg">
+                            ${w.rank}
+                        </div>
+                        <div>
+                            <div class="font-bold text-lg text-white">${w.name}</div>
+                            <div class="text-xs text-yellow-400 font-bold uppercase tracking-widest">${w.title}</div>
+                        </div>
+                    </div>
+                    <div class="text-2xl font-black text-blue-400">${w.score}</div>
+                </div>
+            `).join('');
+
+            modal.classList.remove('hidden');
+            // Confetti effect could be added here
+        });
+
+    </script>
+</body>
+
+<!-- GAME OVER MODAL -->
+<div id="game-over-modal" class="fixed inset-0 bg-black/95 hidden flex flex-col items-center justify-center z-[100]">
+    <h1 class="text-5xl font-black text-yellow-500 mb-2 uppercase tracking-tight animate-bounce">TỔNG KẾT NHIỆM KỲ</h1>
+    <p class="text-gray-400 mb-8 italic">Vinh danh các cá nhân có thành tích xuất sắc trong công tác</p>
+
+    <div class="w-full max-w-2xl space-y-4 px-4" id="winner-list">
+        <!-- Winners Injected Here -->
+    </div>
+
+    <button onclick="location.reload()"
+        class="mt-8 px-8 py-3 bg-gray-600 hover:bg-gray-500 rounded font-bold transition-all">
+        ĐÓNG ĐẠI HỘI (Reset)
+    </button>
+</div>
+
+</html>
